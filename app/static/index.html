@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Time Tracker</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#ece8e1" />
+  <style>
+    :root {
+      --bg: #ece8e1;
+      --surface: #f4f1eb;
+      --surface-2: #e5e0d7;
+      --border: #dad4c9;
+      --border-soft: #e6e1d8;
+      --text: #221f1c;
+      --text-muted: #6e675f;
+      --text-dim: #9a9288;
+      --orange: #e8631a;
+      --orange-dark: #c94e0c;
+      --orange-soft: #f6e6d9;
+      --red: #c9372c;
+      --hour-h: 60px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    /* Top Stopwatch Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      z-index: 20;
+    }
+
+    .project-pills {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 550;
+      color: var(--text-muted);
+      background: var(--bg);
+      border: 1.5px solid var(--border);
+      transition: all 0.14s ease;
+    }
+
+    .pill:hover:not(:disabled) {
+      color: var(--text);
+      border-color: #d6d3ce;
+      background: var(--surface);
+    }
+
+    .pill.selected {
+      color: var(--text);
+      border-color: var(--orange);
+      background: var(--orange-soft);
+    }
+
+    .pill:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .pill.selected:disabled {
+      opacity: 1;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .pill.running .dot {
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.45; }
+    }
+
+    .desc-input {
+      flex: 1;
+      min-width: 180px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      padding: 8px 13px;
+      outline: none;
+      transition: border-color 0.14s ease;
+    }
+
+    .desc-input:focus {
+      border-color: var(--orange);
+      background: var(--surface);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
+    }
+
+    .desc-input::placeholder {
+      color: var(--text-dim);
+    }
+
+    .clock-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .clock {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 20px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      min-width: 86px;
+      text-align: right;
+      color: var(--text-dim);
+    }
+
+    .clock.active {
+      color: var(--text);
+    }
+
+    .action-btn {
+      padding: 8px 20px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      min-width: 84px;
+      transition: filter 0.14s ease;
+    }
+
+    .action-btn:hover { filter: brightness(0.95); }
+    .action-btn.start { background: var(--orange); }
+    .action-btn.stop { background: #1c1917; }
+
+    /* Subbar: Navigation + Totals */
+    .subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 18px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nav-btn {
+      padding: 5px 10px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 550;
+    }
+
+    .nav-btn:hover {
+      color: var(--text);
+      border-color: #d6d3ce;
+      background: var(--surface-2);
+    }
+
+    .range-label {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 6px;
+    }
+
+    .view-toggle {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      margin-left: 6px;
+    }
+
+    .view-toggle button {
+      padding: 3px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-muted);
+    }
+
+    .view-toggle button.active {
+      background: var(--orange-soft);
+      color: var(--orange-dark);
+    }
+
+    .totals {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .total-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+
+    .total-chip strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Calendar Grid */
+    .cal-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .cal-header {
+      display: grid;
+      grid-template-columns: 58px repeat(var(--cols, 7), minmax(0, 1fr));
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .cal-header-gutter {
+      border-right: 1px solid var(--border);
+    }
+
+    .day-head {
+      padding: 8px 6px;
+      text-align: center;
+      border-right: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .day-head:last-child { border-right: none; }
+
+    .day-head-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-muted);
+    }
+
+    .day-num {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .day-head.today .day-num {
+      background: var(--orange);
+      color: #fff;
+    }
+
+    .day-total {
+      font-size: 11px;
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+      min-height: 15px;
+    }
+
+    .cal-scroll {
+      flex: 1;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    .cal-body {
+      display: grid;
+      grid-template-columns: 58px repeat(var(--cols, 7), minmax(0, 1fr));
+      height: calc(24 * var(--hour-h));
+      position: relative;
+    }
+
+    .time-gutter {
+      position: relative;
+      border-right: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .hour-label {
+      position: absolute;
+      right: 8px;
+      font-size: 11px;
+      color: var(--text-dim);
+      transform: translateY(-50%);
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+
+    .day-col {
+      position: relative;
+      border-right: 1px solid var(--border-soft);
+      background-color: var(--surface);
+      background-image:
+        linear-gradient(to bottom, var(--border) 1px, transparent 1px),
+        linear-gradient(to bottom, transparent calc(var(--hour-h) / 2 - 1px), var(--border-soft) calc(var(--hour-h) / 2), transparent calc(var(--hour-h) / 2 + 1px));
+      background-size: 100% var(--hour-h);
+    }
+
+    .day-col:last-child { border-right: none; }
+
+    .day-col.today {
+      background-color: #f8f2e9;
+    }
+
+    /* Current time indicator */
+    .now-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--orange);
+      z-index: 12;
+      pointer-events: none;
+    }
+
+    .now-line::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--orange);
+    }
+
+    /* Time Blocks */
+    .time-block {
+      position: absolute;
+      left: 3px;
+      right: 3px;
+      border-radius: 7px;
+      padding: 3px 7px;
+      overflow: hidden;
+      cursor: pointer;
+      z-index: 5;
+      border: 1px solid color-mix(in srgb, var(--bc) 32%, var(--surface));
+      border-left: 3.5px solid var(--bc);
+      background: color-mix(in srgb, var(--bc) 14%, var(--surface));
+      transition: filter 0.12s ease, box-shadow 0.12s ease;
+      text-align: left;
+    }
+
+    .time-block:hover {
+      filter: brightness(0.97);
+      box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+      z-index: 10;
+    }
+
+    .time-block.live {
+      border-style: dashed;
+      border-left-style: solid;
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--bc) 22%, transparent);
+      z-index: 9;
+    }
+
+    .block-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 650;
+      color: var(--text);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .block-dur {
+      font-size: 10.5px;
+      font-weight: 550;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .block-desc {
+      font-size: 11.5px;
+      color: #44403c;
+      line-height: 1.3;
+      margin-top: 2px;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      word-break: break-word;
+    }
+
+    .time-block.compact {
+      padding: 1px 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .time-block.compact .block-desc {
+      margin-top: 0;
+      -webkit-line-clamp: 1;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      display: block;
+    }
+
+    /* Block Detail Popover */
+    .popover {
+      position: fixed;
+      width: 300px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 12px 32px rgba(28, 25, 23, 0.14);
+      z-index: 50;
+      display: none;
+    }
+
+    .popover.open { display: block; }
+
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .pop-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .pop-time {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .pop-textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 8px 10px;
+      min-height: 68px;
+      resize: vertical;
+      outline: none;
+      margin-bottom: 10px;
+    }
+
+    .pop-textarea:focus { border-color: var(--orange); background: var(--surface); }
+
+    .pop-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .pop-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .pop-btn.save { background: var(--orange); color: #fff; }
+    .pop-btn.del { color: var(--red); }
+    .pop-btn.del:hover { background: rgba(220, 38, 38, 0.08); }
+    .pop-btn.close { color: var(--text-muted); font-size: 15px; padding: 2px 6px; }
+
+    /* Passcode Gate */
+    .auth-gate {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .auth-gate.open { display: flex; }
+
+    .auth-card {
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 10px 28px rgba(34, 31, 28, 0.08);
+    }
+
+    .auth-title {
+      font-size: 17px;
+      font-weight: 650;
+      margin-bottom: 4px;
+    }
+
+    .auth-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    .auth-input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      padding: 10px 12px;
+      outline: none;
+      margin-bottom: 10px;
+    }
+
+    .auth-input:focus {
+      border-color: var(--orange);
+      background: var(--surface);
+    }
+
+    .auth-err {
+      font-size: 12.5px;
+      color: var(--red);
+      min-height: 18px;
+      margin-bottom: 8px;
+    }
+
+    .auth-submit {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 9px;
+      background: var(--orange);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .auth-submit:hover { filter: brightness(0.95); }
+
+    .lock-btn {
+      font-size: 12px;
+      color: var(--text-dim);
+      padding: 4px 8px;
+      border-radius: 6px;
+      display: none;
+    }
+
+    .lock-btn.visible { display: inline-block; }
+    .lock-btn:hover { color: var(--text); background: var(--surface-2); }
+
+    /* Agenda post-it */
+    .postit {
+      --note: #fde68a;
+      --note-edge: #f5d565;
+      --note-ink: #3b2f12;
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      width: 250px;
+      height: 260px;
+      min-width: 180px;
+      min-height: 150px;
+      max-width: calc(100vw - 16px);
+      max-height: calc(100vh - 16px);
+      display: none;
+      flex-direction: column;
+      background: var(--note);
+      color: var(--note-ink);
+      border-radius: 3px 3px 14px 3px;
+      box-shadow:
+        0 1px 2px rgba(60, 45, 10, 0.18),
+        0 10px 24px rgba(60, 45, 10, 0.18);
+      transform: rotate(-1.2deg);
+      resize: both;
+      overflow: hidden;
+      z-index: 40;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .postit.ready { display: flex; }
+    .postit:focus-within { transform: rotate(0deg); }
+    .postit.dragging {
+      transform: rotate(0deg) scale(1.02);
+      box-shadow: 0 2px 4px rgba(60, 45, 10, 0.18), 0 18px 36px rgba(60, 45, 10, 0.24);
+      transition: none;
+    }
+
+    .postit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 8px 6px 12px;
+      background: var(--note-edge);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .postit.dragging .postit-head { cursor: grabbing; }
+
+    .postit-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .postit-title span {
+      font-weight: 500;
+      opacity: 0.65;
+      margin-left: 4px;
+    }
+
+    .postit-min {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 16px;
+      line-height: 1;
+      color: var(--note-ink);
+      opacity: 0.6;
+      flex-shrink: 0;
+    }
+
+    .postit-min:hover { opacity: 1; background: rgba(60, 45, 10, 0.1); }
+
+    .postit-text {
+      flex: 1;
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--note-ink);
+      font-family: "Bradley Hand", "Segoe Print", "Comic Sans MS", -apple-system, system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 24px;
+      padding: 6px 12px 4px;
+      background-image: linear-gradient(to bottom, transparent 23px, rgba(60, 45, 10, 0.12) 23px);
+      background-size: 100% 24px;
+      background-attachment: local;
+      background-position: 0 6px;
+    }
+
+    .postit-text::placeholder { color: rgba(59, 47, 18, 0.45); }
+
+    .postit-foot {
+      font-size: 10.5px;
+      padding: 2px 12px 6px;
+      opacity: 0.55;
+      min-height: 18px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Collapsed: a small tab */
+    .postit.collapsed {
+      width: auto !important;
+      height: auto !important;
+      min-width: 0;
+      min-height: 0;
+      resize: none;
+      border-radius: 3px 3px 10px 3px;
+    }
+
+    .postit.collapsed .postit-text,
+    .postit.collapsed .postit-foot { display: none; }
+    .postit.collapsed .postit-head { padding: 6px 6px 6px 10px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Stopwatch Bar -->
+    <div class="topbar" id="topbar">
+      <div class="project-pills" id="projectPills"></div>
+      <input
+        type="text"
+        id="descInput"
+        class="desc-input"
+        placeholder="What are you working on? (optional)"
+        autocomplete="off"
+      />
+      <div class="clock-group">
+        <div class="clock" id="clock">00:00:00</div>
+        <button class="action-btn start" id="toggleBtn">Start</button>
+      </div>
+    </div>
+
+    <!-- Calendar Controls & Totals -->
+    <div class="subbar">
+      <div class="nav-group">
+        <button class="nav-btn" id="prevBtn">←</button>
+        <button class="nav-btn" id="todayBtn">Today</button>
+        <button class="nav-btn" id="nextBtn">→</button>
+        <span class="range-label" id="rangeLabel"></span>
+        <div class="view-toggle">
+          <button data-view="week" class="active">Week</button>
+          <button data-view="day">Day</button>
+        </div>
+      </div>
+      <div class="totals" id="totals"></div>
+      <button class="lock-btn" id="lockBtn" title="Lock app">Lock</button>
+    </div>
+
+    <!-- Calendar Grid -->
+    <div class="cal-wrap">
+      <div class="cal-header" id="calHeader"></div>
+      <div class="cal-scroll" id="calScroll">
+        <div class="cal-body" id="calBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Click Popover for editing/deleting a block -->
+  <div class="popover" id="popover">
+    <div class="pop-head">
+      <span class="pop-badge" id="popBadge"></span>
+      <button class="pop-btn close" id="popClose">✕</button>
+    </div>
+    <div class="pop-time" id="popTime"></div>
+    <textarea class="pop-textarea" id="popDesc" placeholder="Add description..."></textarea>
+    <div class="pop-actions">
+      <button class="pop-btn del" id="popDelete">Delete</button>
+      <button class="pop-btn save" id="popSave">Save</button>
+    </div>
+  </div>
+
+  <!-- Agenda post-it -->
+  <div class="postit" id="postit">
+    <div class="postit-head" id="postitHead" title="Drag to move · double-click to fold">
+      <div class="postit-title" id="postitTitle">Agenda</div>
+      <button class="postit-min" id="postitMin" title="Fold">–</button>
+    </div>
+    <textarea
+      class="postit-text"
+      id="postitText"
+      placeholder="Today's agenda…"
+      spellcheck="false"
+    ></textarea>
+    <div class="postit-foot" id="postitFoot"></div>
+  </div>
+
+  <!-- Passcode Lock Gate -->
+  <div class="auth-gate" id="authGate">
+    <form class="auth-card" id="authForm">
+      <div class="auth-title">Time Tracker</div>
+      <div class="auth-sub">Enter your passcode to unlock</div>
+      <input
+        type="password"
+        id="authInput"
+        class="auth-input"
+        placeholder="Passcode"
+        autocomplete="current-password"
+        required
+      />
+      <div class="auth-err" id="authErr"></div>
+      <button type="submit" class="auth-submit">Unlock</button>
+    </form>
+  </div>
+
+  <script>
+    const HOUR_H = 60; // 60px per hour = 1px per minute
+    const state = {
+      projects: [],
+      selectedProject: "prelist",
+      activeEntry: null,
+      activeSyncedAtMs: 0,
+      view: window.innerWidth < 720 ? "day" : "week",
+      anchorDate: new Date(),
+      entries: [],
+      popEntry: null,
+    };
+
+    let descTimer = null;
+    let tickStarted = false;
+
+    function showAuthGate(msg = "") {
+      document.getElementById("authErr").textContent = msg;
+      document.getElementById("authGate").classList.add("open");
+      const inp = document.getElementById("authInput");
+      inp.value = "";
+      setTimeout(() => inp.focus(), 50);
+    }
+
+    function hideAuthGate() {
+      document.getElementById("authGate").classList.remove("open");
+      document.getElementById("authErr").textContent = "";
+    }
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtClock(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return [h, m, r].map(v => String(v).padStart(2, "0")).join(":");
+    }
+
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      if (s === 0) return "0m";
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+      if (m > 0) return `${m}m`;
+      return `${s}s`;
+    }
+
+    function fmtTime(d) {
+      return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    }
+
+    function startOfDay(d) {
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+
+    function addDays(d, n) {
+      const r = new Date(d);
+      r.setDate(r.getDate() + n);
+      return r;
+    }
+
+    function sameDay(a, b) {
+      return a.getFullYear() === b.getFullYear() &&
+             a.getMonth() === b.getMonth() &&
+             a.getDate() === b.getDate();
+    }
+
+    function getVisibleDays() {
+      const base = startOfDay(state.anchorDate);
+      if (state.view === "day") return [base];
+      const day = base.getDay();
+      const monOffset = day === 0 ? -6 : 1 - day;
+      const monday = addDays(base, monOffset);
+      return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+    }
+
+    function getLiveElapsed() {
+      const a = state.activeEntry;
+      if (!a) return 0;
+      if (a.status !== "running") return a.elapsed_seconds;
+      return a.elapsed_seconds + Math.max(0, Math.floor((Date.now() - state.activeSyncedAtMs) / 1000));
+    }
+
+    function getProj(slug) {
+      return state.projects.find(p => p.slug === slug) || state.projects[0];
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (res.status === 401) {
+        showAuthGate();
+        throw new Error("Unauthorized");
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (res.status === 204) return null;
+      return res.json();
+    }
+
+    async function loadData() {
+      const days = getVisibleDays();
+      const rangeStart = days[0];
+      const rangeEnd = addDays(days[days.length - 1], 1);
+
+      const params = new URLSearchParams({
+        period: "all",
+        start_utc: rangeStart.toISOString(),
+        end_utc: rangeEnd.toISOString(),
+        limit: "500",
+      });
+
+      const [active, entries] = await Promise.all([
+        api("/api/timer/active"),
+        api(`/api/entries?${params.toString()}`),
+      ]);
+
+      syncActive(active);
+      state.entries = entries;
+      renderAll();
+    }
+
+    function syncActive(entry) {
+      const prevId = state.activeEntry?.id ?? null;
+      const nextId = entry?.id ?? null;
+      state.activeEntry = entry;
+      state.activeSyncedAtMs = Date.now();
+      const input = document.getElementById("descInput");
+      if (entry) {
+        state.selectedProject = entry.project_slug;
+        if (prevId !== nextId || document.activeElement !== input) {
+          input.value = entry.description || "";
+        }
+      } else if (prevId !== null) {
+        input.value = "";
+      }
+    }
+
+    function renderTopbar() {
+      const active = state.activeEntry;
+      const proj = getProj(active ? active.project_slug : state.selectedProject);
+      const accent = proj?.color || "#6366f1";
+      document.getElementById("topbar").style.setProperty("--accent", accent);
+
+      const pillsEl = document.getElementById("projectPills");
+      pillsEl.innerHTML = state.projects.map(p => {
+        const selected = active ? active.project_slug === p.slug : state.selectedProject === p.slug;
+        const running = Boolean(active && active.project_slug === p.slug);
+        return `
+          <button
+            class="pill ${selected ? "selected" : ""} ${running ? "running" : ""}"
+            style="--c:${p.color}"
+            data-slug="${p.slug}"
+            ${active && !selected ? "disabled" : ""}
+          >
+            <span class="dot" style="background:${p.color}"></span>
+            ${esc(p.name)}
+          </button>
+        `;
+      }).join("");
+
+      pillsEl.querySelectorAll(".pill").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (state.activeEntry) return;
+          state.selectedProject = btn.dataset.slug;
+          renderTopbar();
+        });
+      });
+
+      const btn = document.getElementById("toggleBtn");
+      const clock = document.getElementById("clock");
+      if (active) {
+        btn.textContent = "Stop";
+        btn.className = "action-btn stop";
+        clock.classList.add("active");
+        clock.textContent = fmtClock(getLiveElapsed());
+        document.title = `${fmtClock(getLiveElapsed())} • ${active.project_name}`;
+      } else {
+        btn.textContent = "Start";
+        btn.className = "action-btn start";
+        clock.classList.remove("active");
+        clock.textContent = "00:00:00";
+        document.title = "Time Tracker";
+      }
+    }
+
+    function renderSubbar(days) {
+      const first = days[0];
+      const last = days[days.length - 1];
+      const label = state.view === "day"
+        ? first.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" })
+        : `${first.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${last.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+      document.getElementById("rangeLabel").textContent = label;
+
+      document.querySelectorAll(".view-toggle button").forEach(b => {
+        b.classList.toggle("active", b.dataset.view === state.view);
+      });
+
+      // Totals for visible range
+      const totalsBySlug = {};
+      for (const p of state.projects) totalsBySlug[p.slug] = 0;
+      for (const e of state.entries) {
+        totalsBySlug[e.project_slug] = (totalsBySlug[e.project_slug] || 0) + e.duration_seconds;
+      }
+
+      // Add live elapsed if active started in visible range
+      if (state.activeEntry) {
+        const s = new Date(state.activeEntry.started_at);
+        const rangeEnd = addDays(last, 1);
+        if (s >= first && s < rangeEnd) {
+          totalsBySlug[state.activeEntry.project_slug] =
+            (totalsBySlug[state.activeEntry.project_slug] || 0) + getLiveElapsed();
+        }
+      }
+
+      const grand = Object.values(totalsBySlug).reduce((a, b) => a + b, 0);
+      const totalsEl = document.getElementById("totals");
+      totalsEl.innerHTML = state.projects.map(p => `
+        <span class="total-chip">
+          <span class="dot" style="background:${p.color}"></span>
+          ${esc(p.name)} <strong>${fmtDur(totalsBySlug[p.slug] || 0)}</strong>
+        </span>
+      `).join("") + `<span class="total-chip">Total <strong>${fmtDur(grand)}</strong></span>`;
+    }
+
+    function buildDaySegments(days) {
+      // Split entries into per-day visual segments (handles midnight crossing too)
+      const byDayIdx = days.map(() => []);
+      const all = [...state.entries];
+      if (state.activeEntry) {
+        const now = new Date();
+        all.push({
+          ...state.activeEntry,
+          ended_at: now.toISOString(),
+          duration_seconds: getLiveElapsed(),
+          _live: true,
+        });
+      }
+
+      for (const entry of all) {
+        const start = new Date(entry.started_at);
+        const end = entry.ended_at ? new Date(entry.ended_at) : new Date();
+        const safeEnd = end > start ? end : new Date(start.getTime() + 60000);
+
+        days.forEach((dayDate, idx) => {
+          const dayStart = startOfDay(dayDate);
+          const dayEnd = addDays(dayStart, 1);
+          if (safeEnd <= dayStart || start >= dayEnd) return;
+
+          const segStart = start > dayStart ? start : dayStart;
+          const segEnd = safeEnd < dayEnd ? safeEnd : dayEnd;
+          const startMin = (segStart - dayStart) / 60000;
+          const endMin = (segEnd - dayStart) / 60000;
+          byDayIdx[idx].push({
+            entry,
+            startMin,
+            endMin,
+            live: Boolean(entry._live),
+          });
+        });
+      }
+      return byDayIdx;
+    }
+
+    function renderCalendar() {
+      const days = getVisibleDays();
+      const cols = days.length;
+      const today = new Date();
+      const byDay = buildDaySegments(days);
+
+      const header = document.getElementById("calHeader");
+      const body = document.getElementById("calBody");
+      header.style.setProperty("--cols", cols);
+      body.style.setProperty("--cols", cols);
+
+      // Header row
+      header.innerHTML = `<div class="cal-header-gutter"></div>` + days.map((d, idx) => {
+        const isToday = sameDay(d, today);
+        const daySec = byDay[idx].reduce((sum, seg) => sum + (seg.endMin - seg.startMin) * 60, 0);
+        const wd = d.toLocaleDateString(undefined, { weekday: "short" });
+        return `
+          <div class="day-head ${isToday ? "today" : ""}">
+            <div class="day-head-top">
+              <span>${wd}</span>
+              <span class="day-num">${d.getDate()}</span>
+            </div>
+            <div class="day-total">${daySec > 0 ? fmtDur(daySec) : ""}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Time gutter
+      let gutterHtml = `<div class="time-gutter">`;
+      for (let h = 1; h < 24; h++) {
+        const label = h === 12 ? "12 PM" : h < 12 ? `${h} AM` : `${h - 12} PM`;
+        gutterHtml += `<div class="hour-label" style="top:${h * HOUR_H}px">${label}</div>`;
+      }
+      gutterHtml += `</div>`;
+
+      // Day columns + blocks
+      const colsHtml = days.map((d, idx) => {
+        const isToday = sameDay(d, today);
+        let nowHtml = "";
+        if (isToday) {
+          const mins = today.getHours() * 60 + today.getMinutes();
+          nowHtml = `<div class="now-line" id="nowLine" style="top:${mins}px"></div>`;
+        }
+
+        const blocksHtml = byDay[idx].map(seg => {
+          const e = seg.entry;
+          const durMin = Math.max(1, seg.endMin - seg.startMin);
+          const height = Math.max(22, durMin * (HOUR_H / 60));
+          const top = Math.min(24 * HOUR_H - height, seg.startMin * (HOUR_H / 60));
+          const compact = height < 36;
+          const durText = fmtDur(e.duration_seconds);
+          const tooltip = `${e.project_name} (${durText})\n${fmtTime(new Date(e.started_at))} – ${e._live ? "now" : fmtTime(new Date(e.ended_at))}${e.description ? "\n" + e.description : ""}`;
+
+          return `
+            <button
+              class="time-block ${compact ? "compact" : ""} ${seg.live ? "live" : ""}"
+              style="top:${top.toFixed(1)}px;height:${height.toFixed(1)}px;--bc:${e.project_color}"
+              data-entry-id="${e.id}"
+              data-live="${seg.live ? "1" : "0"}"
+              title="${esc(tooltip)}"
+            >
+              <div class="block-head">
+                <span>${esc(e.project_name)}</span>
+                <span class="block-dur">${durText}</span>
+              </div>
+              ${e.description ? `<div class="block-desc">${esc(e.description)}</div>` : ""}
+            </button>
+          `;
+        }).join("");
+
+        return `<div class="day-col ${isToday ? "today" : ""}">${nowHtml}${blocksHtml}</div>`;
+      }).join("");
+
+      body.innerHTML = gutterHtml + colsHtml;
+
+      // Wire block clicks
+      body.querySelectorAll(".time-block").forEach(el => {
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (el.dataset.live === "1") {
+            document.getElementById("descInput").focus();
+            return;
+          }
+          const id = Number(el.dataset.entryId);
+          const entry = state.entries.find(x => x.id === id);
+          if (entry) openPopover(entry, ev.clientX, ev.clientY);
+        });
+      });
+
+      renderSubbar(days);
+    }
+
+    function renderAll() {
+      renderTopbar();
+      renderCalendar();
+    }
+
+    function openPopover(entry, x, y) {
+      state.popEntry = entry;
+      const pop = document.getElementById("popover");
+      document.getElementById("popBadge").innerHTML =
+        `<span class="dot" style="background:${entry.project_color}"></span>${esc(entry.project_name)}`;
+      const s = new Date(entry.started_at);
+      const e = entry.ended_at ? new Date(entry.ended_at) : s;
+      document.getElementById("popTime").textContent =
+        `${s.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · ${fmtTime(s)} – ${fmtTime(e)} (${fmtDur(entry.duration_seconds)})`;
+      document.getElementById("popDesc").value = entry.description || "";
+
+      pop.classList.add("open");
+      const pw = 300, ph = 200;
+      const left = Math.max(12, Math.min(window.innerWidth - pw - 12, x + 10));
+      const top = Math.max(12, Math.min(window.innerHeight - ph - 12, y + 10));
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+      document.getElementById("popDesc").focus();
+    }
+
+    function closePopover() {
+      state.popEntry = null;
+      document.getElementById("popover").classList.remove("open");
+    }
+
+    async function handleToggle() {
+      const desc = document.getElementById("descInput").value;
+      if (state.activeEntry) {
+        clearTimeout(descTimer);
+        await api("/api/timer/stop", {
+          method: "POST",
+          body: JSON.stringify({ description: desc }),
+        });
+        syncActive(null);
+        await loadData();
+      } else {
+        const started = await api("/api/timer/start", {
+          method: "POST",
+          body: JSON.stringify({ project: state.selectedProject, description: desc }),
+        });
+        const days = getVisibleDays();
+        const today = new Date();
+        if (!days.some(d => sameDay(d, today))) {
+          state.anchorDate = today;
+        }
+        syncActive(started);
+        await loadData();
+        const scrollTop = Math.max(0, (today.getHours() - 1) * HOUR_H);
+        document.getElementById("calScroll").scrollTop = scrollTop;
+      }
+    }
+
+    function tick() {
+      if (state.activeEntry) {
+        const el = fmtClock(getLiveElapsed());
+        document.getElementById("clock").textContent = el;
+        document.title = `${el} • ${state.activeEntry.project_name}`;
+        // Update live block height + totals every 15s (or immediately in first minute)
+        const sec = getLiveElapsed();
+        if (sec < 60 || sec % 15 === 0) {
+          renderCalendar();
+        }
+      }
+      const nowLine = document.getElementById("nowLine");
+      if (nowLine) {
+        const now = new Date();
+        nowLine.style.top = `${now.getHours() * 60 + now.getMinutes()}px`;
+      }
+    }
+
+    function wireEvents() {
+      document.getElementById("toggleBtn").addEventListener("click", handleToggle);
+
+      const descInput = document.getElementById("descInput");
+      descInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleToggle();
+        }
+      });
+      descInput.addEventListener("input", () => {
+        if (!state.activeEntry) return;
+        clearTimeout(descTimer);
+        const id = state.activeEntry.id;
+        const val = descInput.value;
+        descTimer = setTimeout(async () => {
+          const updated = await api(`/api/entries/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ description: val }),
+          });
+          if (state.activeEntry && state.activeEntry.id === id) {
+            state.activeEntry.description = updated.description;
+            renderCalendar();
+          }
+        }, 500);
+      });
+
+      document.getElementById("prevBtn").addEventListener("click", () => {
+        state.anchorDate = addDays(state.anchorDate, state.view === "day" ? -1 : -7);
+        loadData();
+      });
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        state.anchorDate = addDays(state.anchorDate, state.view === "day" ? 1 : 7);
+        loadData();
+      });
+      document.getElementById("todayBtn").addEventListener("click", () => {
+        state.anchorDate = new Date();
+        loadData();
+      });
+
+      document.querySelectorAll(".view-toggle button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.view = btn.dataset.view;
+          loadData();
+        });
+      });
+
+      // Popover events
+      document.getElementById("popClose").addEventListener("click", closePopover);
+      document.getElementById("popSave").addEventListener("click", async () => {
+        if (!state.popEntry) return;
+        const desc = document.getElementById("popDesc").value;
+        await api(`/api/entries/${state.popEntry.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ description: desc }),
+        });
+        closePopover();
+        await loadData();
+      });
+      document.getElementById("popDelete").addEventListener("click", async () => {
+        if (!state.popEntry) return;
+        await api(`/api/entries/${state.popEntry.id}`, { method: "DELETE" });
+        closePopover();
+        await loadData();
+      });
+      document.addEventListener("click", (e) => {
+        const pop = document.getElementById("popover");
+        if (pop.classList.contains("open") && !pop.contains(e.target)) closePopover();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closePopover();
+      });
+      document.getElementById("authForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const password = document.getElementById("authInput").value;
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password }),
+        });
+        if (!res.ok) {
+          document.getElementById("authErr").textContent = "Incorrect passcode";
+          document.getElementById("authInput").select();
+          return;
+        }
+        hideAuthGate();
+        await bootApp();
+      });
+
+      document.getElementById("lockBtn").addEventListener("click", async () => {
+        await fetch("/api/auth/logout", { method: "POST" });
+        showAuthGate();
+      });
+    }
+
+    /* ---------- Agenda post-it ---------- */
+    const NOTE_LAYOUT_KEY = "tt_postit_layout";
+    const note = { date: null, saveTimer: null, dirty: false, saving: false };
+
+    function localDateKey(d = new Date()) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
+    function readNoteLayout() {
+      try { return JSON.parse(localStorage.getItem(NOTE_LAYOUT_KEY)) || {}; } catch { return {}; }
+    }
+
+    function writeNoteLayout(patch) {
+      try {
+        localStorage.setItem(NOTE_LAYOUT_KEY, JSON.stringify({ ...readNoteLayout(), ...patch }));
+      } catch {}
+    }
+
+    function clampNoteIntoView() {
+      const el = document.getElementById("postit");
+      if (!el.style.left || !el.classList.contains("ready")) return;
+      const r = el.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, r.left));
+      const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, r.top));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+    }
+
+    function applyNoteLayout() {
+      const el = document.getElementById("postit");
+      const lay = readNoteLayout();
+      if (lay.w) el.style.width = `${lay.w}px`;
+      if (lay.h) el.style.height = `${lay.h}px`;
+      if (typeof lay.x === "number" && typeof lay.y === "number") {
+        el.style.left = `${lay.x}px`;
+        el.style.top = `${lay.y}px`;
+        el.style.right = "auto";
+        el.style.bottom = "auto";
+      }
+      setNoteCollapsed(Boolean(lay.collapsed), false);
+      clampNoteIntoView();
+    }
+
+    function setNoteCollapsed(collapsed, persist = true) {
+      const el = document.getElementById("postit");
+      el.classList.toggle("collapsed", collapsed);
+      const btn = document.getElementById("postitMin");
+      btn.textContent = collapsed ? "+" : "–";
+      btn.title = collapsed ? "Open" : "Fold";
+      if (persist) writeNoteLayout({ collapsed });
+      requestAnimationFrame(clampNoteIntoView);
+    }
+
+    function renderNoteTitle() {
+      const d = note.date ? new Date(`${note.date}T00:00:00`) : new Date();
+      const label = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+      document.getElementById("postitTitle").innerHTML = `Agenda<span>${esc(label)}</span>`;
+    }
+
+    function setNoteFoot(text) {
+      document.getElementById("postitFoot").textContent = text;
+    }
+
+    async function loadNote() {
+      const key = localDateKey();
+      const data = await api(`/api/notes/${key}`);
+      note.date = key;
+      note.dirty = false;
+      document.getElementById("postitText").value = data.content || "";
+      setNoteFoot(data.updated_at ? `Saved ${fmtTime(new Date(data.updated_at))}` : "");
+      renderNoteTitle();
+      document.getElementById("postit").classList.add("ready");
+      clampNoteIntoView();
+    }
+
+    async function saveNote() {
+      clearTimeout(note.saveTimer);
+      if (!note.dirty || !note.date) return;
+      const date = note.date;
+      const content = document.getElementById("postitText").value;
+      note.dirty = false;
+      note.saving = true;
+      setNoteFoot("Saving…");
+      try {
+        const saved = await api(`/api/notes/${date}`, {
+          method: "PUT",
+          body: JSON.stringify({ content }),
+        });
+        if (!note.dirty) setNoteFoot(`Saved ${fmtTime(new Date(saved.updated_at))}`);
+      } catch (err) {
+        note.dirty = true;
+        setNoteFoot("Not saved — will retry");
+        note.saveTimer = setTimeout(saveNote, 4000);
+      } finally {
+        note.saving = false;
+      }
+    }
+
+    function checkNoteRollover() {
+      // New day: start a fresh note once the old one is saved and not being typed in.
+      if (!note.date || note.date === localDateKey()) return;
+      if (note.dirty || note.saving) return;
+      if (document.activeElement === document.getElementById("postitText")) return;
+      loadNote().catch(() => {});
+    }
+
+    function wireNote() {
+      const el = document.getElementById("postit");
+      const head = document.getElementById("postitHead");
+      const text = document.getElementById("postitText");
+
+      text.addEventListener("input", () => {
+        note.dirty = true;
+        setNoteFoot("Editing…");
+        clearTimeout(note.saveTimer);
+        note.saveTimer = setTimeout(saveNote, 700);
+      });
+      text.addEventListener("blur", saveNote);
+      text.addEventListener("keydown", (e) => e.stopPropagation());
+
+      document.getElementById("postitMin").addEventListener("click", (e) => {
+        e.stopPropagation();
+        setNoteCollapsed(!el.classList.contains("collapsed"));
+      });
+      head.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".postit-min")) return;
+        setNoteCollapsed(!el.classList.contains("collapsed"));
+      });
+
+      // Drag by the header
+      let drag = null;
+      head.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest(".postit-min")) return;
+        const r = el.getBoundingClientRect();
+        drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+        head.setPointerCapture(e.pointerId);
+        el.classList.add("dragging");
+        el.style.right = "auto";
+        el.style.bottom = "auto";
+        el.style.left = `${r.left}px`;
+        el.style.top = `${r.top}px`;
+      });
+      head.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const r = el.getBoundingClientRect();
+        const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, e.clientX - drag.dx));
+        const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, e.clientY - drag.dy));
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+      });
+      const endDrag = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        drag = null;
+        el.classList.remove("dragging");
+        const r = el.getBoundingClientRect();
+        writeNoteLayout({ x: Math.round(r.left), y: Math.round(r.top) });
+      };
+      head.addEventListener("pointerup", endDrag);
+      head.addEventListener("pointercancel", endDrag);
+
+      // Remember size after the user resizes the note (corner handle)
+      if ("ResizeObserver" in window) {
+        let sizeTimer = null;
+        new ResizeObserver(() => {
+          if (el.classList.contains("collapsed") || !el.classList.contains("ready")) return;
+          clearTimeout(sizeTimer);
+          sizeTimer = setTimeout(() => {
+            writeNoteLayout({ w: Math.round(el.offsetWidth), h: Math.round(el.offsetHeight) });
+          }, 250);
+        }).observe(el);
+      }
+
+      window.addEventListener("resize", clampNoteIntoView);
+
+      // Flush a pending edit if the tab closes or goes to the background
+      const flush = () => {
+        if (!note.dirty || !note.date) return;
+        note.dirty = false;
+        fetch(`/api/notes/${note.date}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: text.value }),
+          keepalive: true,
+        }).catch(() => {});
+      };
+      window.addEventListener("pagehide", flush);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") flush();
+        else checkNoteRollover();
+      });
+
+      applyNoteLayout();
+    }
+
+    async function bootApp() {
+      state.projects = await api("/api/projects");
+      await loadData();
+      loadNote().catch(() => setNoteFoot("Couldn't load note"));
+
+      // Scroll calendar to ~7 AM (or 1 hour before now if earlier)
+      const nowH = new Date().getHours();
+      const targetH = Math.max(0, Math.min(7, nowH - 1));
+      document.getElementById("calScroll").scrollTop = targetH * HOUR_H;
+
+      if (!tickStarted) {
+        tickStarted = true;
+        setInterval(tick, 1000);
+        setInterval(checkNoteRollover, 60000);
+      }
+    }
+
+    async function init() {
+      wireEvents();
+      wireNote();
+      const status = await api("/api/auth/status");
+      if (status.auth_required) {
+        document.getElementById("lockBtn").classList.add("visible");
+      }
+      if (status.auth_required && !status.authenticated) {
+        showAuthGate();
+        return;
+      }
+      await bootApp();
+    }
+
+    init();
+  </script>
+</body>
+</html>

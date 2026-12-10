@@ -1,0 +1,12 @@
+.venv/
+.vercel/
+__pycache__/
+*.pyc
+.env
+.env.local
+.env.*.local
+.pytest_cache/
+.DS_Store
+.vercel
+.env*
+!.env.example
