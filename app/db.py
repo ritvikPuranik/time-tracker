@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -24,23 +25,67 @@ def _require_db_url(settings: Settings) -> str:
     return settings.database_url
 
 
+_idle: dict[str, list[psycopg.Connection]] = {}
+_idle_lock = threading.Lock()
+_MAX_IDLE = 4
+
+
+def _checkout(dsn: str) -> psycopg.Connection:
+    """Reuse a warm connection when one is idle; opening a new one to Neon costs a TLS handshake."""
+    while True:
+        with _idle_lock:
+            conn = _idle.get(dsn, []).pop() if _idle.get(dsn) else None
+        if conn is None:
+            break
+        if conn.closed:
+            continue
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            return conn
+        except Exception:
+            # Stale (e.g. the database suspended while idle): drop it and try the next one.
+            try:
+                conn.close()
+            except Exception:
+                pass
+    conn = psycopg.connect(dsn, row_factory=dict_row, prepare_threshold=None)
+    with conn.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
+    return conn
+
+
+def _checkin(dsn: str, conn: psycopg.Connection) -> None:
+    if conn.closed or conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+        conn.close()
+        return
+    with _idle_lock:
+        pool = _idle.setdefault(dsn, [])
+        if len(pool) < _MAX_IDLE:
+            pool.append(conn)
+            return
+    conn.close()
+
+
 @contextmanager
 def get_connection(settings: Settings | None = None, *, ensure_init: bool = True) -> Iterator[psycopg.Connection]:
     cfg = settings or get_settings()
     if ensure_init:
         ensure_db_initialized(cfg)
     dsn = _require_db_url(cfg)
-    conn = psycopg.connect(dsn, row_factory=dict_row)
+    conn = _checkout(dsn)
     try:
-        with conn.cursor() as cur:
-            cur.execute("SET TIME ZONE 'UTC'")
         yield conn
         conn.commit()
-    except Exception:
-        conn.rollback()
+    except BaseException:
+        try:
+            conn.rollback()
+        except Exception:
+            conn.close()
         raise
     finally:
-        conn.close()
+        _checkin(dsn, conn)
 
 
 def init_db(settings: Settings | None = None) -> None:

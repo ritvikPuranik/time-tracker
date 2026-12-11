@@ -486,6 +486,37 @@ def get_note(note_date: date, settings: Settings | None = None) -> dict[str, Any
     }
 
 
+def list_notes(
+    before: date,
+    start: date | None = None,
+    limit: int = 14,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    """Non-empty notes in [start, before), newest first."""
+    with get_connection(settings) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT note_date, content, updated_at FROM daily_notes
+                WHERE note_date < %s
+                  AND (%s::date IS NULL OR note_date >= %s::date)
+                  AND btrim(content) <> ''
+                ORDER BY note_date DESC
+                LIMIT %s
+                """,
+                (before, start, start, limit),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "date": row["note_date"].isoformat(),
+            "content": row["content"],
+            "updated_at": _to_iso_utc(row["updated_at"]),
+        }
+        for row in rows
+    ]
+
+
 def save_note(note_date: date, content: str, settings: Settings | None = None) -> dict[str, Any]:
     with get_connection(settings) as conn:
         with conn.cursor() as cur:

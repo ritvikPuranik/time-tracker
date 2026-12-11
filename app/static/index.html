@@ -179,6 +179,7 @@
     .action-btn:hover { filter: brightness(0.95); }
     .action-btn.start { background: var(--orange); }
     .action-btn.stop { background: #1c1917; }
+    .action-btn.busy { opacity: 0.85; cursor: progress; }
 
     /* Subbar: Navigation + Totals */
     .subbar {
@@ -295,6 +296,71 @@
     }
 
     .day-head:last-child { border-right: none; }
+    .day-head { position: relative; }
+
+    /* Past day's agenda, pinned to its header */
+    .day-pin {
+      position: absolute;
+      top: 7px;
+      right: 8px;
+      width: 16px;
+      height: 16px;
+      background: #fde68a;
+      border-radius: 1px 1px 5px 1px;
+      box-shadow: 0 1px 2px rgba(60, 45, 10, 0.25), 0 2px 5px rgba(60, 45, 10, 0.12);
+      transform: rotate(6deg);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .day-pin::before {
+      content: "";
+      position: absolute;
+      left: 3px; right: 3px; top: 5px;
+      height: 6px;
+      background: repeating-linear-gradient(to bottom, rgba(60, 45, 10, 0.28) 0 1px, transparent 1px 3px);
+    }
+    .day-pin:hover, .day-pin.open { transform: rotate(0deg) scale(1.15); }
+
+    .day-note-pop {
+      position: fixed;
+      display: none;
+      flex-direction: column;
+      width: 270px;
+      max-height: min(420px, 60vh);
+      background: #fde68a;
+      color: #3b2f12;
+      border-radius: 3px 3px 14px 3px;
+      box-shadow: 0 1px 2px rgba(60, 45, 10, 0.18), 0 12px 28px rgba(60, 45, 10, 0.22);
+      z-index: 60;
+      overflow: hidden;
+    }
+    .day-note-pop.open { display: flex; }
+    .day-note-pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 6px 6px 12px;
+      background: #f5d565;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .day-note-pop-head button {
+      width: 22px; height: 22px;
+      border-radius: 6px;
+      font-size: 15px;
+      color: inherit;
+      opacity: 0.6;
+    }
+    .day-note-pop-head button:hover { opacity: 1; background: rgba(60, 45, 10, 0.1); }
+    .day-note-pop-body {
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: "Bradley Hand", "Segoe Print", "Comic Sans MS", -apple-system, system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 24px;
+      padding: 6px 12px 10px;
+    }
 
     .day-head-top {
       display: flex;
@@ -808,6 +874,15 @@
     </div>
   </div>
 
+  <!-- Past day's agenda (opened from a header pin) -->
+  <div class="day-note-pop" id="dayNotePop">
+    <div class="day-note-pop-head">
+      <span id="dayNotePopTitle"></span>
+      <button id="dayNotePopClose" title="Close">×</button>
+    </div>
+    <div class="day-note-pop-body" id="dayNotePopBody"></div>
+  </div>
+
   <!-- Agenda post-it -->
   <div class="postit" id="postit">
     <div class="postit-head" id="postitHead" title="Drag to move · double-click to fold">
@@ -847,6 +922,8 @@
       projects: [],
       selectedProject: "prelist",
       activeEntry: null,
+      dayNotes: {},
+      openPin: null,
       activeSyncedAtMs: 0,
       view: window.innerWidth < 720 ? "day" : "week",
       anchorDate: new Date(),
@@ -970,6 +1047,42 @@
       syncActive(active);
       state.entries = entries;
       renderAll();
+      loadDayNotes(days).catch(() => {});
+    }
+
+    async function loadDayNotes(days) {
+      // Only past days get a pin; today's agenda lives on the floating post-it.
+      const start = localDateKey(days[0]);
+      const todayKey = localDateKey();
+      const lastKey = localDateKey(addDays(days[days.length - 1], 1));
+      const before = lastKey < todayKey ? lastKey : todayKey;
+      if (start >= before) { state.dayNotes = {}; renderCalendar(); return; }
+      const notes = await api(`/api/notes?start=${start}&before=${before}&limit=60`);
+      state.dayNotes = Object.fromEntries(notes.map(n => [n.date, n.content]));
+      if (state.openPin && !(state.openPin in state.dayNotes)) closeDayNote();
+      renderCalendar();
+    }
+
+    function openDayNote(key, anchor) {
+      const pop = document.getElementById("dayNotePop");
+      const label = new Date(`${key}T00:00:00`)
+        .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+      document.getElementById("dayNotePopTitle").textContent = `Agenda · ${label}`;
+      document.getElementById("dayNotePopBody").textContent = state.dayNotes[key] || "";
+      state.openPin = key;
+      pop.classList.add("open");
+      const r = anchor.getBoundingClientRect();
+      const pw = pop.offsetWidth;
+      pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pw - 8, r.right - pw + 8))}px`;
+      pop.style.top = `${r.bottom + 8}px`;
+      document.querySelectorAll(".day-pin").forEach(p => p.classList.toggle("open", p.dataset.date === key));
+    }
+
+    function closeDayNote() {
+      if (!state.openPin) return;
+      state.openPin = null;
+      document.getElementById("dayNotePop").classList.remove("open");
+      document.querySelectorAll(".day-pin.open").forEach(p => p.classList.remove("open"));
     }
 
     function syncActive(entry) {
@@ -1023,13 +1136,13 @@
       const clock = document.getElementById("clock");
       if (active) {
         btn.textContent = "Stop";
-        btn.className = "action-btn stop";
+        btn.className = `action-btn stop${toggleBusy ? " busy" : ""}`;
         clock.classList.add("active");
         clock.textContent = fmtClock(getLiveElapsed());
         document.title = `${fmtClock(getLiveElapsed())} • ${active.project_name}`;
       } else {
         btn.textContent = "Start";
-        btn.className = "action-btn start";
+        btn.className = `action-btn start${toggleBusy ? " busy" : ""}`;
         clock.classList.remove("active");
         clock.textContent = "00:00:00";
         document.title = "Time Tracker";
@@ -1130,8 +1243,13 @@
         const isToday = sameDay(d, today);
         const daySec = byDay[idx].reduce((sum, seg) => sum + (seg.endMin - seg.startMin) * 60, 0);
         const wd = d.toLocaleDateString(undefined, { weekday: "short" });
+        const key = localDateKey(d);
+        const pin = key < localDateKey(today) && state.dayNotes[key]
+          ? `<button class="day-pin ${state.openPin === key ? "open" : ""}" data-date="${key}" title="Agenda"></button>`
+          : "";
         return `
           <div class="day-head ${isToday ? "today" : ""}">
+            ${pin}
             <div class="day-head-top">
               <span>${wd}</span>
               <span class="day-num">${d.getDate()}</span>
@@ -1236,31 +1354,90 @@
       document.getElementById("popover").classList.remove("open");
     }
 
+    let toggleBusy = false;
+
     async function handleToggle() {
+      // Ignore clicks while a start/stop is still in flight; the button has already flipped.
+      if (toggleBusy) return;
+      toggleBusy = true;
+      const btn = document.getElementById("toggleBtn");
+      btn.classList.add("busy");
       const desc = document.getElementById("descInput").value;
-      if (state.activeEntry) {
-        clearTimeout(descTimer);
-        await api("/api/timer/stop", {
-          method: "POST",
-          body: JSON.stringify({ description: desc }),
-        });
-        syncActive(null);
-        await loadData();
-      } else {
-        const started = await api("/api/timer/start", {
-          method: "POST",
-          body: JSON.stringify({ project: state.selectedProject, description: desc }),
-        });
-        const days = getVisibleDays();
-        const today = new Date();
-        if (!days.some(d => sameDay(d, today))) {
-          state.anchorDate = today;
+      const prevActive = state.activeEntry;
+      const prevSyncedAt = state.activeSyncedAtMs;
+      const prevEntries = state.entries;
+      try {
+        if (prevActive) {
+          clearTimeout(descTimer);
+          // Optimistic: show it stopped right away, with the block left on the calendar.
+          const now = new Date();
+          const finished = {
+            ...prevActive,
+            description: desc,
+            ended_at: now.toISOString(),
+            duration_seconds: getLiveElapsed(),
+            status: "completed",
+          };
+          state.entries = [...state.entries, finished];
+          syncActive(null);
+          renderAll();
+          const stopped = await api("/api/timer/stop", {
+            method: "POST",
+            body: JSON.stringify({ description: desc }),
+          });
+          state.entries = state.entries.map(e => (e === finished ? stopped : e));
+          renderAll();
+        } else {
+          const proj = getProj(state.selectedProject);
+          const today = new Date();
+          if (!getVisibleDays().some(d => sameDay(d, today))) {
+            state.anchorDate = today;
+          }
+          // Optimistic: start the clock immediately; swap in the server's entry when it lands.
+          syncActive({
+            id: null,
+            _pending: true,
+            project_slug: state.selectedProject,
+            project_name: proj?.name || state.selectedProject,
+            project_color: proj?.color || "#6366f1",
+            description: desc,
+            started_at: today.toISOString(),
+            ended_at: null,
+            elapsed_seconds: 0,
+            duration_seconds: 0,
+            status: "running",
+          });
+          renderAll();
+          document.getElementById("calScroll").scrollTop = Math.max(0, (today.getHours() - 1) * HOUR_H);
+          const started = await api("/api/timer/start", {
+            method: "POST",
+            body: JSON.stringify({ project: state.selectedProject, description: desc }),
+          });
+          syncActive(started);
+          renderAll();
+          // If the description changed while the start was in flight, save it now.
+          const input = document.getElementById("descInput");
+          if (input.value !== started.description) input.dispatchEvent(new Event("input"));
         }
-        syncActive(started);
-        await loadData();
-        const scrollTop = Math.max(0, (today.getHours() - 1) * HOUR_H);
-        document.getElementById("calScroll").scrollTop = scrollTop;
+      } catch (err) {
+        // Roll back the optimistic change, then resync with the server.
+        state.activeEntry = prevActive;
+        state.activeSyncedAtMs = prevSyncedAt;
+        state.entries = prevEntries;
+        renderAll();
+        if (err.message !== "Unauthorized") alertToggleFailed();
+      } finally {
+        toggleBusy = false;
+        btn.classList.remove("busy");
       }
+      loadData().catch(() => {});
+    }
+
+    function alertToggleFailed() {
+      const btn = document.getElementById("toggleBtn");
+      const label = btn.textContent;
+      btn.textContent = "Retry";
+      setTimeout(() => { if (btn.textContent === "Retry") btn.textContent = label; }, 1500);
     }
 
     function tick() {
@@ -1281,7 +1458,24 @@
       }
     }
 
+    function wireDayNotes() {
+      // Delegated: the header is re-rendered often while a timer runs.
+      document.getElementById("calHeader").addEventListener("click", (e) => {
+        const pin = e.target.closest(".day-pin");
+        if (!pin) return;
+        e.stopPropagation();
+        if (state.openPin === pin.dataset.date) closeDayNote();
+        else openDayNote(pin.dataset.date, pin);
+      });
+      document.getElementById("dayNotePopClose").addEventListener("click", closeDayNote);
+      document.getElementById("dayNotePop").addEventListener("click", (e) => e.stopPropagation());
+      document.addEventListener("click", closeDayNote);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDayNote(); });
+      window.addEventListener("resize", closeDayNote);
+    }
+
     function wireEvents() {
+      wireDayNotes();
       document.getElementById("toggleBtn").addEventListener("click", handleToggle);
 
       const descInput = document.getElementById("descInput");
@@ -1292,7 +1486,7 @@
         }
       });
       descInput.addEventListener("input", () => {
-        if (!state.activeEntry) return;
+        if (!state.activeEntry || state.activeEntry._pending) return;
         clearTimeout(descTimer);
         const id = state.activeEntry.id;
         const val = descInput.value;
@@ -1379,6 +1573,7 @@
     /* ---------- Agenda post-it ---------- */
     const NOTE_LAYOUT_KEY = "tt_postit_layout";
     const note = { date: null, saveTimer: null, dirty: false, saving: false };
+
 
     function localDateKey(d = new Date()) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

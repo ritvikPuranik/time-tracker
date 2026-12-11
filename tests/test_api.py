@@ -111,3 +111,11 @@ def test_postgres_daily_note(pg_client: TestClient):
     assert pg_client.get("/api/notes/2026-03-04").json()["content"] == "edited"
     assert pg_client.get("/api/notes/2026-03-05").json()["content"] == ""
     assert pg_client.get("/api/notes/not-a-date").status_code == 422
+
+    pg_client.put("/api/notes/2026-03-02", json={"content": "older"})
+    pg_client.put("/api/notes/2026-03-03", json={"content": "   "})
+    history = pg_client.get("/api/notes", params={"before": "2026-03-05"}).json()
+    assert [n["date"] for n in history] == ["2026-03-04", "2026-03-02"]
+    assert pg_client.get("/api/notes", params={"before": "2026-03-04"}).json()[0]["content"] == "older"
+    ranged = pg_client.get("/api/notes", params={"start": "2026-03-03", "before": "2026-03-05"}).json()
+    assert [n["date"] for n in ranged] == ["2026-03-04"]

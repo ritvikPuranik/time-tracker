@@ -237,6 +237,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings=cfg,
         )
 
+    @app.get("/api/notes", response_model=list[NoteOut], dependencies=[Depends(require_auth)])
+    def list_notes(
+        before: date,
+        start: date | None = None,
+        limit: int = Query(default=14, ge=1, le=60),
+    ):
+        return repository.list_notes(before, start=start, limit=limit, settings=cfg)
+
     @app.get("/api/notes/{note_date}", response_model=NoteOut, dependencies=[Depends(require_auth)])
     def get_note(note_date: date):
         return repository.get_note(note_date, settings=cfg)
